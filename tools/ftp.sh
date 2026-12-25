@@ -7,6 +7,14 @@ for v in CEL FTP_SERVER FTP_USERNAME FTP_PASSWORD; do [ -n "${!v:-}" ] || hiba "
 DIR=${FTP_DIR:-}; DIR=${DIR#/}; DIR=${DIR%/}
 [[ "$DIR$CEL" =~ ^[A-Za-z0-9._/-]+$ ]] || hiba "Az FTP_DIR csak betűt, számot, pontot, kötőjelet és / jelet tartalmazhat"
 SRV=${FTP_SERVER#*://}; SRV=${SRV%%/*}
+# A tanúsítvány a tárhelyszolgáltató szerverének nevére szól, ezért azon a néven csatlakozunk,
+# de csak akkor, ha az ugyanaz a gép, mint az FTP_SERVER.
+if [ -n "${FTP_NEV:-}" ]; then
+  ip() { getent ahostsv4 "$1" | awk 'NR==1{print $1}'; }
+  A=$(ip "${SRV%%:*}"); B=$(ip "$FTP_NEV")
+  [ -n "$A" ] && [ "$A" = "$B" ] || hiba "Az FTP_SERVER és a(z) $FTP_NEV nem ugyanaz a gép. Ha költözött a tárhely, írd át az FTP_NEV sort a .github/workflows/ftp.yml fájlban."
+  SRV=$FTP_NEV
+fi
 
 # A jelszó nem parancssori paraméterként megy, hanem a szabványos bemeneten.
 esc() { local s=${1//\\/\\\\}; printf '%s' "${s//\"/\\\"}"; }
