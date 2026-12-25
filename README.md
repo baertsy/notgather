@@ -52,6 +52,10 @@ Fut sima osztott tárhelyen (PHP + MySQL), nem kell hozzá npm, Node, build vagy
 
 **Egyfájlos kiadás kipróbáláshoz:** a GitHub kiadásokhoz (Releases) csatolt `index.html` az egész kliens egyben. Egy már működő iroda alá, egy almappába (pl. `/test/index.html`) feltöltve a fölötte lévő mappa `api/` szerveroldalát és adatbázisát használja, tehát ugyanaz az iroda látszik benne, ugyanazokkal a felhasználókkal. Ha van mellette saját `api/` mappa, azt használja. Készítése: `php tools/egyfajl.php index.html`.
 
+**GitHub-műveletek** (a repó *Actions* fülén, *Run workflow* gombbal; maguktól nem indulnak):
+- **Kiadás készítése:** a megadott címkével kiadást hoz létre, csatolva az egyfájlos `index.html`-t.
+- **Feltöltés a tárhelyre (FTP):** az egyfájlos `index.html`-t az iroda mappáján belül a `test` almappába tölti (a célmappa a `.github/workflows/ftp.yml` `CEL` sorában van), más fájlhoz nem nyúl. Előtte egyszer kell beállítani (*Settings → Secrets and variables → Actions*): `FTP_HOST`, `FTP_USER`, `FTP_PASSWORD` titokként (Secrets), `FTP_DIR` változóként (Variables): az iroda mappája az FTP belépési mappájához képest, pl. `public_html/iroda`.
+
 **Frissítés régebbi verzióról:** elég feltölteni az új fájlokat (az `api/config.php` maradjon). Az adatbázis első belépéskor magától frissül, a korábbi adminok mindkét jogot megkapják.
 
 PHP 7.4 vagy újabb kell (PDO MySQL bővítménnyel), ez minden mai tárhelyen alap.
@@ -89,6 +93,7 @@ assets/vendor/three/    three.js 3D könyvtár (MIT licenc), csak a 3D első bek
 assets/vendor/rnnoise/  zajszűrő (MIT licenc, a forrás a SOURCE.txt-ben)
 assets/css/app.css      megjelenés
 tools/egyfajl.php       az egyfájlos kiadás elkészítése (a tárhelyre nem kell)
+tools/ftp.sh            feltöltés FTP-n, a GitHub-művelet használja (a tárhelyre nem kell)
 ```
 
 Hibakereséshez a böngésző konzoljában elérhető a `__ng` objektum (pl. `__ng.pm.peers`, `__ng.S.users`).

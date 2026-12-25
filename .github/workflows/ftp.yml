@@ -1,0 +1,30 @@
+# Kézzel indítható: az egyfájlos index.html-t feltölti a tárhelyre, az iroda mappáján belül a CEL almappába.
+# Más fájlhoz nem nyúl. Beállítás: Settings → Secrets and variables → Actions
+#   Secrets:   FTP_HOST, FTP_USER, FTP_PASSWORD
+#   Variables: FTP_DIR = az iroda mappája az FTP belépési mappájához képest, pl. public_html/iroda
+#              (üres, ha az FTP felhasználó egyből az iroda mappájába lép be)
+name: Feltöltés a tárhelyre (FTP)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: ftp
+
+jobs:
+  feltoltes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Egyfájlos HTML
+        run: php tools/egyfajl.php index-kesz.html
+      - name: Feltöltés
+        env:
+          CEL: test
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_USER: ${{ secrets.FTP_USER }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_DIR: ${{ vars.FTP_DIR }}
+        run: bash tools/ftp.sh index-kesz.html
