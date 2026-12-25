@@ -16,7 +16,14 @@ lista() { ftp --list-only "ftp://$SRV/${1:+$1/}" 2>/dev/null | tr -d '\r' | sed 
 # Iroda mappája az, ahol az api/inc/bootstrap.php megvan.
 iroda() { grep -qx 'bootstrap.php' <<< "$(lista "${1:+$1/}api/inc")"; }
 
-ftp --list-only "ftp://$SRV/" > /dev/null || hiba "Nem sikerült belépni az FTP-szerverre"
+if ! ftp --list-only "ftp://$SRV/" > /dev/null; then
+  # Gyakori ok: a tanúsítvány a tárhelyszolgáltató szerverének nevére szól, nem a saját domainre.
+  H=${SRV%%:*}; P=21; [[ "$SRV" == *:* ]] && P=${SRV##*:}
+  echo "A szerver tanúsítványa ezekre a nevekre szól:"
+  timeout 20 openssl s_client -connect "$H:$P" -starttls ftp < /dev/null 2> /dev/null | openssl x509 -noout -issuer -ext subjectAltName 2> /dev/null || echo "(nem olvasható)"
+  echo "Az IP-cím visszafelé: $(getent hosts "$(getent ahostsv4 "$H" | awk 'NR==1{print $1}')" | awk '{print $2}')"
+  hiba "Nem sikerült belépni az FTP-szerverre"
+fi
 if [ -n "$DIR" ]; then
   iroda "$DIR" || hiba "Ez nem az iroda mappája (nincs benne api/inc/bootstrap.php): /$DIR"
 else
