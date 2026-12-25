@@ -100,7 +100,7 @@ export function sampleOffice() {
   add('coat_rack', 450, 420);
   add('trash', 340, 432);
   add('wall_calendar', 640, 58);
-  add('clock', 260, 60);
+  add('clock', 669, 60);
 
   // ================================================ Tárgyaló
   add('tv', 910, 58);

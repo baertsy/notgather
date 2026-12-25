@@ -5,6 +5,7 @@ import { $, el, api, uid, toast, bgTimeout, ICONS } from './util.js';
 import { PeerManager } from './rtc.js';
 import * as media from './media.js';
 import * as map from './map.js';
+import { initView, view } from './view.js';
 import * as chat from './chat.js';
 import * as ui from './ui.js';
 import * as ix from './interact.js';
@@ -162,6 +163,7 @@ async function enterOffice() {
     onStand: standUp,
     onEditSelect: (z) => ui.renderEditPanel(z),
   });
+  initView($('#map'));
   chat.initChat($('#app'), {
     onSent: (m) => {
       if (m.scope === 'dm') pm.sendToUser(m.targetId, { t: 'chat', m });
@@ -822,6 +824,7 @@ let speakTimer = null;
 function applyLowRes() {
   const low = !!media.prefs.lowRes;
   document.body.classList.toggle('low-res', low);
+  view.settingsChanged();
   clearInterval(speakTimer);
   speakTimer = setInterval(speakingTick, low ? 500 : 150);
 }
@@ -852,7 +855,7 @@ function updateTitle() {
 }
 
 // Hibakereséshez a böngésző konzolából: __ng.S, __ng.pm
-window.__ng = { S, media, map, ix, get pm() { return pm; }, walkTo: (x, y) => map.walkTo({ x, y }) };
+window.__ng = { S, media, map, ix, view, get pm() { return pm; }, walkTo: (x, y) => map.walkTo({ x, y }) };
 
 boot();
 export { ICONS };

@@ -26,8 +26,10 @@ let editing = null;         // { zones, items, world, tab, sel }
 let doorAccess = () => 'closed';
 let nearItem = null;
 let lastBump = 0;
+let view = null;            // a 3D nézet kapcsolódási pontja (view.js)
 
 const KEY_DIR = { arrowup: 'up', w: 'up', arrowdown: 'down', s: 'down', arrowleft: 'left', a: 'left', arrowright: 'right', d: 'right' };
+const KEY_TURN = { arrowleft: 'turnL', arrowright: 'turnR' }; // belső nézetben a nyilak fordulnak
 
 export function initMap(container, h) {
   hooks = h;
@@ -48,9 +50,11 @@ export function initMap(container, h) {
   world.addEventListener('mousedown', onWorldMouseDown);
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', (e) => {
-    const d = KEY_DIR[(e.key || '').toLowerCase()];
-    const i = d ? held.indexOf(d) : -1;
-    if (i >= 0) held.splice(i, 1);
+    const k = (e.key || '').toLowerCase();
+    for (const d of [KEY_DIR[k], KEY_TURN[k]]) {
+      const i = d ? held.indexOf(d) : -1;
+      if (i >= 0) held.splice(i, 1);
+    }
   });
   window.addEventListener('blur', () => { held.length = 0; });
   // az órák mutatói percenként frissülnek
@@ -80,6 +84,22 @@ function toWorld(e) {
 }
 
 // ---------------------------------------------------------------- akadályok
+
+export function setView(v) { view = v; }
+export function releaseKeys() { held.length = 0; }
+export const nearest = () => (editing ? null : nearItem);
+export function clickItem(it) { hooks.onItemClick?.(it); }
+export function clickFloor(p) {
+  if (S.local.pose) hooks.onStand?.();
+  walkTo(p);
+}
+/** A belső nézetben elfordult: a többiek is lássák, merre néz. */
+export function lookTo(dir) {
+  if (S.local.pose || S.local.dir === dir) return;
+  S.local.dir = dir;
+  updateAvatar(S.me.id);
+  if (!rafId) hooks.onLocalMove?.(true);
+}
 
 export function setDoorAccess(fn) { doorAccess = fn; }
 
@@ -113,6 +133,7 @@ export function renderZones() {
   }
   root?.classList.toggle('edit-zones', !!editZones);
   fit();
+  view?.zonesChanged();
 }
 
 // Azok a szobák, ahol be van kapcsolva a diszkógömb
@@ -190,7 +211,7 @@ export function renderItems() {
     if (it.uid) itemEls.set(it.uid, node);
   });
   root?.classList.toggle('edit-items', !!editItems);
-  if (!editing) { rebuildNav(); renderZones(); }
+  if (!editing) { rebuildNav(); renderZones(); view?.itemsChanged(); }
 }
 
 /** Egy tárgy újrarajzolása (állapotváltozás után). */
@@ -202,7 +223,7 @@ export function updateItem(uid) {
   node.innerHTML = itemSVG(it, S.itemStates[uid]);
   if (keep) node.append(keep);
   if (CATALOG[it.type]?.door) rebuildNav();
-  if (it.type === 'disco_ball') renderItems();
+  if (it.type === 'disco_ball') renderItems(); else view?.itemsChanged();
 }
 
 export function itemNode(uid) { return itemEls.get(uid); }
@@ -224,7 +245,7 @@ function avatarNode(u, isMe) {
   return node;
 }
 
-const ACT_ICON = { type: '⌨️', brew: '☕', drink: '😋', read: '📖', run: '🏃', yoga: '🧘', play: '🎮', music: '🎵', water: '💧', wash: '🫧', chill: '🌿', pong: '🏓', print: '🖨️', cook: '🍳', pet: '💕', phone: '📞', draw: '✏️', dance: '💃' };
+export const ACT_ICON = { type: '⌨️', brew: '☕', drink: '😋', read: '📖', run: '🏃', yoga: '🧘', play: '🎮', music: '🎵', water: '💧', wash: '🫧', chill: '🌿', pong: '🏓', print: '🖨️', cook: '🍳', pet: '💕', phone: '📞', draw: '✏️', dance: '💃' };
 
 function seatDepth(u) {
   if (!u.pose || !u.seat) return null;
@@ -288,23 +309,26 @@ export function renderAvatars() {
   for (const [id, node] of avatarEls) {
     if (!seen.has(id)) { node.remove(); avatarEls.delete(id); if (popover?.userId === id) closePopover(); }
   }
+  view?.peopleChanged();
 }
 
 export function updateAvatar(userId) {
   const node = avatarEls.get(userId);
   if (!node) return renderAvatars();
-  if (userId === S.me.id) paintAvatar(node, meUser(), true);
+  if (userId === S.me.id) { paintAvatar(node, meUser(), true); view?.peopleChanged(); }
   else {
     const u = S.users.get(userId);
-    if (u && u.online) paintAvatar(node, u, false); else renderAvatars();
+    if (u && u.online) { paintAvatar(node, u, false); view?.peopleChanged(); } else renderAvatars();
   }
 }
 
 export function setSpeaking(userId, on) {
   avatarEls.get(userId)?.classList.toggle('speaking', on);
+  view?.speaking(userId, on);
 }
 
 export function shake(userId) {
+  view?.shake(userId);
   const n = avatarEls.get(userId);
   if (!n) return;
   n.classList.remove('poked');
@@ -315,6 +339,7 @@ export function shake(userId) {
 
 /** Lebegő emoji az avatar fölött (integetés, taps, szív...). */
 export function emote(userId, emoji) {
+  view?.emote(userId, emoji);
   const n = avatarEls.get(userId);
   if (!n) return;
   const b = el('span', { class: 'av-emote' }, emoji);
@@ -329,6 +354,7 @@ export function itemEffect(uid, emoji, count = 1) {
   const b = itemBox(it);
   for (let i = 0; i < count; i++) {
     const e = el('span', { class: 'fx', style: { left: b.x + b.w / 2 + (Math.random() - 0.5) * b.w * 0.6 + 'px', top: b.y + b.h * 0.3 + 'px', animationDelay: i * 0.15 + 's' } }, emoji);
+    if (view?.active) { view.fxAt(b.x + b.w * Math.random(), b.y + b.h / 2, e, 2200 + i * 150); continue; }
     sceneLayer.append(e);
     e.style.zIndex = '99999';
     setTimeout(() => e.remove(), 2200 + i * 150);
@@ -340,6 +366,7 @@ export function confetti(x, y) {
   const cols = ['#f472b6', '#facc15', '#22d3ee', '#a78bfa', '#4ade80', '#fb923c'];
   for (let i = 0; i < 40; i++) {
     const c = el('span', { class: 'confetti', style: { left: x + 'px', top: y + 'px', background: cols[i % cols.length], '--dx': (Math.random() - 0.5) * 260 + 'px', '--dy': (-Math.random() * 160 - 40) + 'px', '--r': Math.random() * 720 + 'deg', animationDelay: Math.random() * 0.2 + 's' } });
+    if (view?.active) { view.fxAt(x, y, c, 2000); continue; }
     c.style.zIndex = '99999';
     sceneLayer.append(c);
     setTimeout(() => c.remove(), 2000);
@@ -355,12 +382,14 @@ function onKeyDown(e) {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const k = (e.key || '').toLowerCase();
   if (k === 'x' && nearItem) { e.preventDefault(); hooks.onItemClick?.(nearItem, true); return; }
-  const d = KEY_DIR[k];
+  if (k === 'v') { e.preventDefault(); view?.cycle(); return; }
+  const turn = view?.fp && KEY_TURN[k];
+  const d = turn || KEY_DIR[k];
   if (!d) return;
   e.preventDefault();
-  if (S.local.pose) hooks.onStand?.();
+  if (S.local.pose && !turn) hooks.onStand?.();
   if (!held.includes(d)) held.push(d);
-  cancelPath();
+  if (!turn) cancelPath();
   startLoop();
 }
 
@@ -440,7 +469,19 @@ function step(t) {
   const L = S.local;
   let dir = held[held.length - 1] || null;
   let moved = false;
-  if (dir) {
+  const free = view?.active && held.length ? view.move(held, dt) : null;
+  if (view?.active && held.length) {
+    // 3D: a kamerához képest bármilyen irányba; tengelyenként lép, így a falak mentén csúszik
+    dir = free ? (Math.abs(free.x) > Math.abs(free.y) ? (free.x > 0 ? 'right' : 'left') : free.y > 0 ? 'down' : 'up') : null;
+    if (free) {
+      const x0 = L.x, y0 = L.y;
+      if (Math.abs(free.x) > 0.01) tryMove(Math.max(8, Math.min(S.world.w - 8, L.x + free.x * dist)), L.y);
+      if (Math.abs(free.y) > 0.01) tryMove(L.x, Math.max(8, Math.min(S.world.h - 3, L.y + free.y * dist)));
+      moved = L.x !== x0 || L.y !== y0;
+      L.heading = Math.atan2(free.x, free.y);
+    }
+    if (view.fp && !L.pose) { dir = view.facing(); }
+  } else if (dir && !dir.startsWith('turn')) {
     const nx = L.x + (dir === 'left' ? -dist : dir === 'right' ? dist : 0);
     const ny = L.y + (dir === 'up' ? -dist : dir === 'down' ? dist : 0);
     moved = tryMove(Math.max(8, Math.min(S.world.w - 8, nx)), Math.max(8, Math.min(S.world.h - 3, ny)));
@@ -476,13 +517,14 @@ function step(t) {
   }
   if (!Number.isFinite(L.x) || !Number.isFinite(L.y)) { const p = nav.nearestFree(S.world.w / 2, S.world.h / 2); L.x = p.x; L.y = p.y; cancelPath(); }
   if (dir) L.dir = dir;
+  if (!free) L.heading = null;
   const active = held.length > 0 || !!(path && path.length);
-  L.moving = active;
+  L.moving = view?.active && held.length ? !!free : active;
   if (moved) { L.x = Math.round(L.x * 10) / 10; L.y = Math.round(L.y * 10) / 10; }
   updateAvatar(S.me.id);
-  if (moved) { hooks.onLocalMove?.(false); updateNear(); }
+  if (moved) { hooks.onLocalMove?.(false); updateNear(); view?.moved(); }
   if (active) rafId = requestAnimationFrame(step);
-  else { rafId = 0; hooks.onLocalMove?.(true); updateNear(); }
+  else { rafId = 0; hooks.onLocalMove?.(true); updateNear(); view?.moved(); }
 }
 
 /** A legközelebbi interakcióra képes tárgy kiemelése. */
@@ -503,6 +545,7 @@ export function updateNear() {
     hintEl.append(el('kbd', {}, 'X'), ' ', best.label && !CATALOG[best.type].hasLabel ? best.label : CATALOG[best.type].label);
     hintEl.classList.remove('hidden');
   } else hintEl.classList.add('hidden');
+  view?.moved();
 }
 
 /** Leültetés egy ülőhelyre (a tárgy mellett állva). */
@@ -550,7 +593,7 @@ export function ensureFree() {
 
 // ---------------------------------------------------------------- felugró menü egy kollégán
 
-function openPopover(userId) {
+export function openPopover(userId) {
   closePopover();
   const u = S.users.get(userId);
   if (!u) return;
@@ -573,6 +616,7 @@ function openPopover(userId) {
 /** Általános felugró doboz a térképen (tárgy-menühöz is). */
 export function openBoxAt(box, x, y) {
   closePopover();
+  if (view?.active) { view.openBox(box, x, y); popover = { userId: null, box }; return; }
   sceneLayer.append(box);
   box.style.transform = `translate(${x}px, ${y}px) scale(${1 / Math.max(scale, 0.6)})`;
   box.style.transformOrigin = 'top left';
@@ -601,6 +645,7 @@ export function startEditing() {
     sel: null,
   };
   root.classList.add('editing');
+  view?.zonesChanged();
   renderZones();
   renderItems();
 }

@@ -522,3 +522,33 @@ textarea.notes { font-family: ui-monospace, Menlo, monospace; font-size: 13px; r
 .cal .today { background: var(--primary); font-weight: 700; }
 
 body.low-res .avatar[data-act] .av-fig, body.low-res .scene * { animation: none !important; }
+
+/* ================================================================== 3D nézet */
+.view-switch { position: absolute; right: 12px; top: 12px; z-index: 24; display: flex; align-items: center; gap: 8px; }
+.view-note { font-size: 12px; color: var(--text); background: rgba(15, 23, 42, .82); border-radius: 8px; padding: 5px 9px; }
+.view-note:empty, #map.editing .view-switch { display: none; }
+.view-btns { display: flex; background: rgba(15, 23, 42, .82); border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
+.view-btns button { border: 0; background: none; padding: 5px 11px; border-radius: 7px; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--muted); }
+.view-btns button:hover { color: var(--text); }
+.view-btns button.active { background: var(--primary2); color: #fff; }
+.v3-canvas, .v3-overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
+.v3-canvas { display: block; outline: none; }
+.v3-overlay { pointer-events: none; overflow: hidden; }
+.v3-canvas.hidden, .v3-overlay.hidden { display: none; }
+#map.v3d .viewport { visibility: hidden; }
+#map.v3d .viewport * { animation: none !important; }
+.v3-tag {
+  position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 5px; white-space: nowrap; pointer-events: auto; cursor: pointer;
+  background: rgba(24, 22, 30, .78); color: #fff; font-size: 12.5px; font-weight: 600; padding: 3px 10px; border-radius: 99px; will-change: transform;
+}
+.v3-tag.me { background: rgba(37, 99, 235, .9); pointer-events: none; }
+.v3-tag.speaking { box-shadow: 0 0 0 3px var(--ok); }
+.v3-tag.poked .v3-name { animation: poke .8s; display: inline-block; }
+.v3-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.v3-tag[data-status=busy] .v3-dot { background: var(--danger); }
+.v3-tag[data-status=away] .v3-dot { background: var(--warn); }
+.v3-act:empty, .v3-ico:empty { display: none; }
+.v3-ico { display: inline-flex; gap: 3px; }
+.v3-ico svg { width: 13px; height: 13px; }
+.v3-near { position: absolute; left: 0; top: 0; background: #f8fafc; color: #0f172a; font-weight: 700; font-size: 12px; padding: 1px 8px; border-radius: 6px; box-shadow: 0 2px 0 #94a3b8; }
+.v3-overlay .popover { transform-origin: top left; }

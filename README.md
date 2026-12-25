@@ -24,13 +24,14 @@ Fut sima osztott tárhelyen (PHP + MySQL), nem kell hozzá npm, Node, build vagy
 - **Falak és ütközés:** a falakon és a bútorokon nem lehet átmenni. Kattintásra az avatar kikerüli az akadályokat, és az ajtókon át megy (a csukott ajtót magától kinyitja).
 - **Rajzolt avatarok** négy irányból, lépésanimációval. Állítható a bőrszín, a frizura, a hajszín, a felső, a nadrág és a kiegészítő (szemüveg, napszemüveg, fejhallgató, sapka).
 - **Mozgás Gather-módra:** csak fel/le/jobbra/balra (nyilak vagy WASD). Kattintásra L alakú úton megy oda.
+- **3D nézet (egyelőre a „Közös iroda” szobában):** jobbra fent váltható: **2D**, **3D** (felülnézet, húzással forgatható, görgővel nagyítható) és **Belső nézet** (first person: húzással nézel körül, W/S előre-hátra, A/D oldalra, ← → fordulás). A **V** billentyű is vált. A szobából kilépve magától a 2D térkép jön vissza. Mindenki magának választ nézetet, a többiek ebből semmit nem vesznek észre. A szobát a neve alapján ismeri fel.
 - **Bökés:** kattints egy kollégára → Bökés. Hangjelzést és értesítést kap, az avatarja megrázkódik. Akkor is eljut hozzá, ha nincs közvetlen kapcsolat.
 - **Profil:** név, avatar, jelszócsere.
 - **Térkép- és berendezésszerkesztő:** szobák (név, típus, szín, padló: parketta, szőnyegpadló, csempe, beton, fű, „falak a szoba köré” gomb) és több mint 100 féle tárgy: asztalok, székek, laptop, monitor, szekrények, polcok, kanapé, fotel, szőnyeg, konyha, növények, képek, falak, ajtók, ablakok, feliratok. Forgatás, átméretezés, színezés, másolás. Egy kattintással betölthető egy mintairoda: egymás melletti szobák közös falakkal, folyosóval, ajtókkal, ablakokkal és boltívekkel.
 - **Külön jogosultságok:** „térkép szerkesztése” és „felhasználók kezelése” külön adható.
 - **Erős zajszűrés (RNNoise):** a mikrofon hangját a saját gépen szűri, mielőtt elküldené. Kikapcsolható, vagy választható helyette a böngésző alap szűrője.
 - **Takarékos mód:** kikapcsolja az animációkat, kevesebb gépterheléssel (beállítások).
-- Billentyűk: nyilak vagy WASD a mozgáshoz, **X** a közeli tárgy használata, **E** integetés, taps, tánc, **M** a némításhoz, **C** a chathez. A szerkesztőben: **R** forgatás, **Del** törlés, **⌘/Ctrl+D** másolás, nyilak finom mozgatás.
+- Billentyűk: nyilak vagy WASD a mozgáshoz, **V** nézetváltás, **X** a közeli tárgy használata, **E** integetés, taps, tánc, **M** a némításhoz, **C** a chathez. A szerkesztőben: **R** forgatás, **Del** törlés, **⌘/Ctrl+D** másolás, nyilak finom mozgatás.
 
 ## Hogyan működik (és miért nem fagy)
 
@@ -80,6 +81,9 @@ api/config.php          beállítások (ezt te hozod létre)
 api/inc/                belső fájlok (böngészőből nem elérhetők)
 assets/js/              kliens: app, rtc (WebRTC), map, nav (ütközés, útkeresés), interact (tárgyak),
                         games, scenes, sfx (hangok), editor, template (mintairoda), avatar, furniture, chat, ui, media, store, util
+assets/js/view.js       nézetváltó (2D / 3D / belső nézet)
+assets/js/3d/           a 3D nézet: scene (rajzolás, kamera), items (bútorok), people (figurák), kit (anyagok, alapformák)
+assets/vendor/three/    three.js 3D könyvtár (MIT licenc), csak a 3D első bekapcsolásakor töltődik le
 assets/vendor/rnnoise/  zajszűrő (MIT licenc, a forrás a SOURCE.txt-ben)
 assets/css/app.css      megjelenés
 ```
