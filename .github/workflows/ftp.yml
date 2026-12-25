@@ -2,7 +2,7 @@
 # Más fájlhoz nem nyúl. Beállítás: Settings → Secrets and variables → Actions
 #   Secrets:   FTP_SERVER, FTP_USERNAME, FTP_PASSWORD
 #   Variables (nem kötelező): FTP_DIR = az iroda mappája az FTP belépési mappájához képest, pl. public_html/iroda
-#              Ha nincs megadva, a művelet megkeresi az iroda mappáját.
+#              Ha nincs megadva: notgather
 name: Feltöltés a tárhelyre (FTP)
 
 on:
@@ -27,5 +27,5 @@ jobs:
           FTP_SERVER: ${{ secrets.FTP_SERVER }}
           FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-          FTP_DIR: ${{ vars.FTP_DIR }}
+          FTP_DIR: ${{ vars.FTP_DIR || 'notgather' }}
         run: bash tools/ftp.sh index-kesz.html
