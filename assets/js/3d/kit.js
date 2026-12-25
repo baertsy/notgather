@@ -76,6 +76,7 @@ export function floorMat(kind, color = '#60a5fa') {
       case 'grass': return mk((c, w, h) => { c.fillStyle = '#6f9a4a'; c.fillRect(0, 0, w, h); for (let i = 0; i < 26000; i++) { c.strokeStyle = hsl(80 + rnd() * 26, 32 + rnd() * 18, 30 + rnd() * 24); c.lineWidth = 1.5; const x = rnd() * w, y = rnd() * h; c.beginPath(); c.moveTo(x, y); c.lineTo(x + (rnd() - 0.5) * 9, y - 6 - rnd() * 9); c.stroke(); } }, 1.8, 1);
       case 'concrete': return mk(noise('#7b7f88', 60000, 0.09, 3), 3, 0.5);
       case 'tile': return mk((c, w, h) => { const n = 4, s = w / n; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { c.fillStyle = (i + j) % 2 ? hsl(38, 22, 87 + rnd() * 3) : hsl(150, 10, 60 + rnd() * 4); c.fillRect(i * s, j * s, s, s); c.strokeStyle = 'rgba(255,255,255,.6)'; c.lineWidth = 4; c.strokeRect(i * s, j * s, s, s); } }, 1.7, 0.35);
+      case 'hall': return mk((c, w, h) => { c.fillStyle = '#ddd6ca'; c.fillRect(0, 0, w, h); const p = ['#b98d6f', '#8f9a92', '#f4efe6', '#6f6a66', '#c9b08a', '#a8b5ae']; c.globalAlpha = 0.75; for (let i = 0; i < 1500; i++) { c.fillStyle = p[(rnd() * 6) | 0]; const x = rnd() * w, y = rnd() * h, q = 2 + rnd() * 8; c.beginPath(); for (let k = 0; k < 5; k++) c.lineTo(x + Math.cos(k * 1.256) * q * (0.6 + rnd() * 0.6), y + Math.sin(k * 1.256) * q * (0.6 + rnd() * 0.6)); c.fill(); } c.globalAlpha = 1; }, 2.2, 0.4);
       default: return mk(noise('#cfc7b9', 60000, 0.07, 3), 2.4, 0.6);
     }
   });

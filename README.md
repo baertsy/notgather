@@ -24,7 +24,7 @@ Fut sima osztott tárhelyen (PHP + MySQL), nem kell hozzá npm, Node, build vagy
 - **Falak és ütközés:** a falakon és a bútorokon nem lehet átmenni. Kattintásra az avatar kikerüli az akadályokat, és az ajtókon át megy (a csukott ajtót magától kinyitja).
 - **Rajzolt avatarok** négy irányból, lépésanimációval. Állítható a bőrszín, a frizura, a hajszín, a felső, a nadrág és a kiegészítő (szemüveg, napszemüveg, fejhallgató, sapka).
 - **Mozgás Gather-módra:** csak fel/le/jobbra/balra (nyilak vagy WASD). Kattintásra L alakú úton megy oda.
-- **3D nézet (egyelőre a „Közös iroda” szobában):** jobbra fent váltható: **2D**, **3D** (felülnézet, húzással forgatható, görgővel nagyítható) és **Belső nézet** (first person: húzással nézel körül, W/S előre-hátra, A/D oldalra, ← → fordulás). A **V** billentyű is vált. A szobából kilépve magától a 2D térkép jön vissza. Mindenki magának választ nézetet, a többiek ebből semmit nem vesznek észre. A szobát a neve alapján ismeri fel.
+- **3D nézet:** jobbra fent váltható: **2D**, **3D** (felülnézet, húzással forgatható, görgővel nagyítható) és **Belső nézet** (first person: húzással nézel körül, W/S előre-hátra, A/D oldalra, ← → fordulás). A **V** billentyű is vált. Szerkesztés közben a 2D térkép látszik. Mindenki magának választ nézetet, a többiek ebből semmit nem vesznek észre.
 - **Bökés:** kattints egy kollégára → Bökés. Hangjelzést és értesítést kap, az avatarja megrázkódik. Akkor is eljut hozzá, ha nincs közvetlen kapcsolat.
 - **Profil:** név, avatar, jelszócsere.
 - **Térkép- és berendezésszerkesztő:** szobák (név, típus, szín, padló: parketta, szőnyegpadló, csempe, beton, fű, „falak a szoba köré” gomb) és több mint 100 féle tárgy: asztalok, székek, laptop, monitor, szekrények, polcok, kanapé, fotel, szőnyeg, konyha, növények, képek, falak, ajtók, ablakok, feliratok. Forgatás, átméretezés, színezés, másolás. Egy kattintással betölthető egy mintairoda: egymás melletti szobák közös falakkal, folyosóval, ajtókkal, ablakokkal és boltívekkel.
@@ -49,6 +49,8 @@ Fut sima osztott tárhelyen (PHP + MySQL), nem kell hozzá npm, Node, build vagy
 4. Nyisd meg böngészőben: `https://domain.hu/iroda/install.php`. Ez létrehozza a táblákat, az alap térképet és az első admin felhasználót.
 5. **Töröld az `install.php` fájlt** a tárhelyről.
 6. Lépj be, és a Felhasználók menüben vedd fel a kollégákat. A térképszerkesztőben a „Mintairoda betöltése” gombbal egy kész, berendezett iroda tölthető be.
+
+**Egyfájlos kiadás kipróbáláshoz:** a GitHub kiadásokhoz (Releases) csatolt `index.html` az egész kliens egyben. Egy már működő iroda alá, egy almappába (pl. `/test/index.html`) feltöltve a fölötte lévő mappa `api/` szerveroldalát és adatbázisát használja, tehát ugyanaz az iroda látszik benne, ugyanazokkal a felhasználókkal. Ha van mellette saját `api/` mappa, azt használja. Készítése: `php tools/egyfajl.php index.html`.
 
 **Frissítés régebbi verzióról:** elég feltölteni az új fájlokat (az `api/config.php` maradjon). Az adatbázis első belépéskor magától frissül, a korábbi adminok mindkét jogot megkapják.
 
@@ -86,6 +88,7 @@ assets/js/3d/           a 3D nézet: scene (rajzolás, kamera), items (bútorok)
 assets/vendor/three/    three.js 3D könyvtár (MIT licenc), csak a 3D első bekapcsolásakor töltődik le
 assets/vendor/rnnoise/  zajszűrő (MIT licenc, a forrás a SOURCE.txt-ben)
 assets/css/app.css      megjelenés
+tools/egyfajl.php       az egyfájlos kiadás elkészítése (a tárhelyre nem kell)
 ```
 
 Hibakereséshez a böngésző konzoljában elérhető a `__ng` objektum (pl. `__ng.pm.peers`, `__ng.S.users`).

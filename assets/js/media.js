@@ -31,7 +31,8 @@ export const local = {
 // ---------------------------------------------------------------- RNNoise zajszűrés
 // A szűrő egy AudioWorkletben fut (külön szálon), a fájlok a saját tárhelyről jönnek.
 
-const RN_BASE = new URL('../vendor/rnnoise/', import.meta.url);
+// Az egyfájlos kiadásban a fájlok az oldalba vannak ágyazva (tools/egyfajl.php).
+const rnUrl = (file) => window.__NG_FILES?.[file] || new URL('../vendor/rnnoise/' + file, import.meta.url);
 const RN_ID = '@sapphi-red/web-noise-suppressor/rnnoise';
 let rnWasm = null;
 let noise = null; // { ctx, src, node, dst }
@@ -45,13 +46,13 @@ async function simdSupported() {
 async function buildNoiseFilter(rawStream) {
   if (!rnWasm) {
     const file = (await simdSupported()) ? 'rnnoise_simd.wasm' : 'rnnoise.wasm';
-    const res = await fetch(new URL(file, RN_BASE));
+    const res = await fetch(rnUrl(file));
     if (!res.ok) throw new Error('wasm ' + res.status);
     rnWasm = await res.arrayBuffer();
   }
   // Az RNNoise 48 kHz-en működik.
   const ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
-  await ctx.audioWorklet.addModule(new URL('workletProcessor.js', RN_BASE));
+  await ctx.audioWorklet.addModule(rnUrl('workletProcessor.js'));
   if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
   const src = ctx.createMediaStreamSource(rawStream);
   const node = new AudioWorkletNode(ctx, RN_ID, { processorOptions: { maxChannels: 1, wasmBinary: rnWasm.slice(0) } });

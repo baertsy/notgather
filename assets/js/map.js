@@ -223,7 +223,7 @@ export function updateItem(uid) {
   node.innerHTML = itemSVG(it, S.itemStates[uid]);
   if (keep) node.append(keep);
   if (CATALOG[it.type]?.door) rebuildNav();
-  if (it.type === 'disco_ball') renderItems(); else view?.itemsChanged();
+  if (it.type === 'disco_ball') renderItems(); else view?.itemsChanged(it);
 }
 
 export function itemNode(uid) { return itemEls.get(uid); }
@@ -522,9 +522,9 @@ function step(t) {
   L.moving = view?.active && held.length ? !!free : active;
   if (moved) { L.x = Math.round(L.x * 10) / 10; L.y = Math.round(L.y * 10) / 10; }
   updateAvatar(S.me.id);
-  if (moved) { hooks.onLocalMove?.(false); updateNear(); view?.moved(); }
+  if (moved) { hooks.onLocalMove?.(false); updateNear(); }
   if (active) rafId = requestAnimationFrame(step);
-  else { rafId = 0; hooks.onLocalMove?.(true); updateNear(); view?.moved(); }
+  else { rafId = 0; hooks.onLocalMove?.(true); updateNear(); }
 }
 
 /** A legközelebbi interakcióra képes tárgy kiemelése. */

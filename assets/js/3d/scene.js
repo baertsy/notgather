@@ -1,4 +1,5 @@
-// A 3D nézet: egy szobát rajzol ki a térkép adataiból, felülről vagy belülről (first person).
+// A 3D nézet: az egész irodát kirajzolja a térkép adataiból, felülről vagy belülről (first person).
+// A bútorok szobánként, az ajtók külön csoportban vannak, így egy változás csak a saját részét építi újra.
 // Csak akkor rajzol, ha valami változott; tétlenül nem terheli a gépet.
 
 import * as THREE from '../../vendor/three/three.module.min.js';
@@ -13,6 +14,10 @@ import { U, M, glow, grp, mesh, box, cyl, lathe, sph, limb, at, wood, floorMat, 
 import { B, SURF, setLeafStatus, setVariant } from './items.js';
 import { person } from './people.js';
 
+// Ezeknek van eleje: ha a térképen a falnak fordulnának (2D-ben ez nem látszik), 3D-ben megfordítjuk.
+const FACING = ['kitchen_counter', 'microwave', 'toaster', 'kettle', 'coffee_machine', 'sink', 'fridge', 'vending_machine', 'water_cooler', 'fireplace', 'piano', 'arcade', 'aquarium', 'bookshelf',
+  'cabinet', 'server_rack', 'printer', 'elevator', 'tv', 'whiteboard', 'corkboard', 'mirror', 'picture', 'clock', 'wall_calendar', 'projector_screen', 'neon_sign', 'desk_phone'];
+const SEAT_Y = { bar_stool: 0.15, beanbag: -0.12, sofa: 0.0, bench: -0.03, hammock: -0.12, lounge_chair: -0.2 };
 const WALL = ['wall', 'glass_wall', 'window', 'door', 'double_door', 'glass_door', 'arch', 'fence'];
 const FP_H = 2.75, HI = 1.95, LO = 0.95;   // falmagasság: belső nézet, hátsó fal, elülső falak
 const EYE = 1.5, EYE_SIT = 1.22;
@@ -42,53 +47,74 @@ export function createScene(root, cb) {
   const lamps = [0, 1, 2].map(() => { const l = new THREE.PointLight('#ffd9a6', 0, 9, 1.6); scene.add(l); return l; });
   const cam = new THREE.PerspectiveCamera(24, 1, 0.05, 300);
 
-  let zone = null, mode = 'iso', running = false, raf = 0, lastT = 0;
+  let area = null, zones = [], mode = 'iso', running = false, raf = 0, lastT = 0;
   let W = 1, H = 1, ratio = Math.min(devicePixelRatio || 1, 2);
-  let yaw = 0.62, pitch = 0.72, zoom = 1, fpYaw = 0, fpPitch = -0.06;
-  let batch = null, picks = [], blockers = [], needItems = true;
+  let yaw = 0.62, pitch = 0.72, zoom = Math.max(1, Math.min(7, Number(localStorage.getItem('ng.zoom')) || 1)), fpYaw = 0, fpPitch = -0.06;
+  let dirty = new Set(['all']), lampAt = null;
+  const chunks = new Map(); // kulcs -> { g, picks, blockers }
+  let picks = [], blockers = [];
   const eye = V(0, 0, 0), people = new Map(), cache = new Map(), target = V(0, 0, 0);
   const X = (x) => x * U, Z = (y) => y * U;
   const low = () => !!media.prefs.lowRes;
 
   // ------------------------------------------------ szerkezet: padló, falak, ajtók
 
-  const inRoom = (x, y, m = 0) => zone && x >= zone.x - m && x <= zone.x + zone.w + m && y >= zone.y - m && y <= zone.y + zone.h + m;
+  // Az épület területe (a szobák befoglaló téglalapja) és a szobák közti folyosók.
+  function measure() {
+    zones = S.zones.filter((z) => z.w > 0 && z.h > 0);
+    const b = zones.length ? zones : [{ x: 0, y: 0, w: S.world.w, h: S.world.h }];
+    const x = Math.min(...b.map((z) => z.x)), y = Math.min(...b.map((z) => z.y));
+    area = { x, y, w: Math.max(...b.map((z) => z.x + z.w)) - x, h: Math.max(...b.map((z) => z.y + z.h)) - y };
+  }
+  function gaps() {
+    const xs = [...new Set(zones.flatMap((z) => [z.x, z.x + z.w]))].sort((p, q) => p - q), ys = [...new Set(zones.flatMap((z) => [z.y, z.y + z.h]))].sort((p, q) => p - q), out = [];
+    for (let j = 0; j < ys.length - 1; j++) {
+      let run = null;
+      for (let i = 0; i < xs.length - 1; i++) {
+        const c = { x: xs[i], y: ys[j], w: xs[i + 1] - xs[i], h: ys[j + 1] - ys[j] };
+        if (zoneAt(c.x + c.w / 2, c.y + c.h / 2)) { run = null; continue; }
+        if (run) run.w += c.w; else { run = c; out.push(run); }
+      }
+    }
+    return out;
+  }
+  const outdoor = (z) => z?.floor === 'grass';
+  // Az egymás alatti padlók ne vibráljanak: a kisebb (beágyazott) szoba egy hajszállal följebb van.
+  const level = (z) => 0.001 * zones.filter((o) => o.w * o.h > z.w * z.h).length;
 
-  function buildStructure(g) {
+  function buildFloors(g) {
     const fp = mode === 'fp';
-    const wallC = M('#f1ebe0', 0.92), accent = M('#8aa796', 0.92), capC = M('#d9cfbf', 0.9), base = M('#fbf8f2', 0.6), dark = M('#4a4f55', 0.5);
-    const floor = (z, pad = 7) => {
+    const floor = (z, mat, y, pad) => {
       const geo = new THREE.PlaneGeometry(X(z.w + 2 * pad), Z(z.h + 2 * pad)).rotateX(-Math.PI / 2), p = geo.attributes.position, uv = geo.attributes.uv;
       for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i), p.getZ(i));
-      const m = mesh(geo, floorMat(z.floor || 'none', z.color), X(z.x + z.w / 2), 0, Z(z.y + z.h / 2));
+      const m = mesh(geo, mat, X(z.x + z.w / 2), y, Z(z.y + z.h / 2));
       m.castShadow = false; g.add(m);
     };
-    floor(zone, 14);
-    if (fp) {
-      for (const z of S.zones) if (z.id !== zone.id) { floor(z); }
-      const all = mesh(new THREE.PlaneGeometry(X(S.world.w), Z(S.world.h)).rotateX(-Math.PI / 2), floorMat('none'), X(S.world.w / 2), -0.01, Z(S.world.h / 2));
-      all.castShadow = false; g.add(all);
-      if (zone.floor !== 'grass') {
-        g.add(mesh(new THREE.PlaneGeometry(X(zone.w + 28), Z(zone.h + 28)).rotateX(Math.PI / 2), M('#fbf8f2', 0.95), X(zone.x + zone.w / 2), FP_H, Z(zone.y + zone.h / 2)));
-        const n = Math.max(1, Math.round(X(zone.w) / 1.9));
-        for (let i = 0; i < n; i++) g.add(box(0.16, 0.2, Z(zone.h), wood('#a8764a'), X(zone.x + zone.w * (i + 0.5) / n), FP_H - 0.2, Z(zone.y + zone.h / 2), 0.01));
-      }
-    } else g.add(box(X(zone.w + 60), 0.3, Z(zone.h + 60), M('#cdbfa8', 0.9), X(zone.x + zone.w / 2), -0.302, Z(zone.y + zone.h / 2), 0.05));
+    const ceil = (z, pad) => g.add(mesh(new THREE.PlaneGeometry(X(z.w + 2 * pad), Z(z.h + 2 * pad)).rotateX(Math.PI / 2), M('#fbf8f2', 0.95), X(z.x + z.w / 2), FP_H, Z(z.y + z.h / 2)));
+    for (const c of gaps()) { floor(c, floorMat('hall'), -0.002, 7); if (fp) ceil(c, 7); }
+    for (const z of zones) {
+      floor(z, floorMat(z.floor || 'none', z.color), level(z), 7);
+      if (!fp || outdoor(z)) continue;
+      ceil(z, 7);
+      const n = Math.max(1, Math.round(X(z.w) / 1.9));
+      for (let i = 0; i < n; i++) g.add(box(0.16, 0.2, Z(z.h), wood('#a8764a'), X(z.x + z.w * (i + 0.5) / n), FP_H - 0.2, Z(z.y + z.h / 2), 0.01));
+    }
+    if (fp) floor({ x: -9000, y: -9000, w: 18000 + S.world.w, h: 18000 + S.world.h }, M('#8fb070', 1), -0.03, 0);
+    else g.add(box(X(S.world.w), 0.3, Z(S.world.h), M('#cdbfa8', 0.9), X(S.world.w / 2), -0.303, Z(S.world.h / 2), 0.05));
+  }
 
+  function buildWalls(g, doors, pick, blockers) {
+    const fp = mode === 'fp';
+    const wallC = M('#f1ebe0', 0.92), accent = M('#8aa796', 0.92), capC = M('#d9cfbf', 0.9), base = M('#fbf8f2', 0.6), dark = M('#4a4f55', 0.5);
     const isV = (it) => it.rot === 90 || it.rot === 270;
     const wins = S.items.filter((i) => i.type === 'window').map((i) => ({ v: isV(i), b: itemBox(i) }));
-    const near = (b) => b.x < zone.x + zone.w + 24 && b.x + b.w > zone.x - 24 && b.y < zone.y + zone.h + 24 && b.y + b.h > zone.y - 24;
 
     for (const it of S.items) {
-      if (!WALL.includes(it.type)) continue;
+      if (!WALL.includes(it.type) || !!CATALOG[it.type].door !== doors) continue;
       const b = itemBox(it), v = isV(it);
-      if (!fp && !near(b)) continue;
       const c = v ? b.x + b.w / 2 : b.y + b.h / 2;
-      const zMin = v ? zone.y : zone.x, zMax = v ? zone.y + zone.h : zone.x + zone.w;
-      let a0 = v ? b.y : b.x, a1 = v ? b.y + b.h : b.x + b.w;
-      // felülnézetben csak a szobához tartozó falszakasz kell
-      if (!fp) { a0 = Math.max(a0, zMin - 14); a1 = Math.min(a1, zMax + 14); if (a1 - a0 < 2) continue; }
-      const back = v ? Math.abs(c - (zone.x - 7)) < 20 : Math.abs(c - (zone.y - 7)) < 20;
+      const a0 = v ? b.y : b.x, a1 = v ? b.y + b.h : b.x + b.w;
+      const back = v ? Math.abs(c - (area.x - 7)) < 20 : Math.abs(c - (area.y - 7)) < 20;
       const h = fp ? FP_H : back ? HI : LO, cap = !fp;
       const seg = (s, e, th, y0, y1, mat, top) => {
         const L = X(e - s), m = (s + e) / 2;
@@ -98,13 +124,14 @@ export function createScene(root, cb) {
         if (top) g.add(v ? box(th + 0.012, 0.03, L, capC, X(c), y1, Z(m), 0) : box(L, 0.03, th + 0.012, capC, X(m), y1, Z(c), 0));
         return q;
       };
-      const matAt = (s, e) => (!v && back && (s + e) / 2 > zone.x - 14 && (s + e) / 2 < zone.x + zone.w + 14 ? accent : wallC);
+      // a közös iroda hátsó fala zöld
+      const matAt = (s, e) => (!v && back && /közös/i.test(zoneAt((s + e) / 2, c + 24)?.name || '') ? accent : wallC);
       const see = (y0, y1) => blockers.push({ x0: X(b.x), x1: X(b.x + b.w), z0: Z(b.y), z1: Z(b.y + b.h), y0, y1 });
 
       if (it.type === 'wall') {
         const cuts = wins.filter((w) => w.v === v && Math.abs((v ? w.b.x + w.b.w / 2 : w.b.y + w.b.h / 2) - c) < 12)
           .map((w) => (v ? [w.b.y, w.b.y + w.b.h] : [w.b.x, w.b.x + w.b.w])).filter((w) => w[0] < a1 && w[1] > a0);
-        if (!v && fp) for (const p of [zone.x - 7, zone.x + zone.w + 7]) if (p > a0 && p < a1) cuts.push([p, p]);
+        if (!v && back) for (const p of new Set(zones.flatMap((z) => [z.x - 7, z.x + z.w + 7]))) if (p > a0 && p < a1 && !cuts.some((q) => p >= q[0] && p <= q[1])) cuts.push([p, p]);
         cuts.sort((p, q) => p[0] - q[0]);
         let s = a0;
         for (const [p, q] of [...cuts, [a1, a1]]) {
@@ -143,7 +170,7 @@ export function createScene(root, cb) {
           g.add(o);
         }
         pick(it, 0, h2);
-        if (!open) see(0, h2);
+        if (!open && !glass) see(0, h2);
       } else if (it.type === 'arch') {
         const fr = wood('#8a5f3c'), h2 = Math.min(h, 2.15);
         seg(a0, a0 + 6, 0.2, 0, h2, fr); seg(a1 - 6, a1, 0.2, 0, h2, fr);
@@ -156,11 +183,11 @@ export function createScene(root, cb) {
     }
   }
 
-  function pick(it, y0, y1) {
+  const picker = (list) => (it, y0, y1) => {
     if (!(CATALOG[it.type]?.actions?.length || it.url)) return;
     const b = itemBox(it), p = 0.03;
-    picks.push({ it, x0: X(b.x) - p, x1: X(b.x + b.w) + p, z0: Z(b.y) - p, z1: Z(b.y + b.h) + p, y0, y1 });
-  }
+    list.push({ it, x0: X(b.x) - p, x1: X(b.x + b.w) + p, z0: Z(b.y) - p, z1: Z(b.y + b.h) + p, y0, y1 });
+  };
 
   // ------------------------------------------------ bútorok
 
@@ -186,8 +213,8 @@ export function createScene(root, cb) {
   function itemParts(it, wallH) {
     const def = CATALOG[it.type], st = S.itemStates[it.uid] || {}, n = hash(it.uid);
     const plant = def.actions?.includes('waterplant') ? plantStatus(st).status : '';
-    const variant = it.type === 'tv' ? (/tárgyal|meeting/i.test(zone.name) ? 1 : 0) : n % 3;
-    const key = [it.type, it.w, it.h, it.color, variant, wallH, plant, JSON.stringify(B[it.type] ? { on: st.on, popped: st.popped } : st), B[it.type] ? '' : it.label].join('|');
+    const variant = it.type === 'tv' ? (/tárgyal|meeting/i.test(zoneAt(it.x + it.w / 2, it.y + it.h / 2)?.name || '') ? 1 : 0) : n % 3;
+    const key = [it.type, it.w, it.h, it.color, variant, wallH, plant, JSON.stringify(B[it.type] ? { on: st.on, popped: st.popped, up: st.up } : st), B[it.type] && it.type !== 'neon_sign' ? '' : it.label].join('|');
     if (cache.has(key)) return cache.get(key);
     reseed(n + 1); setVariant(variant); setLeafStatus(plant);
     const o = { st, variant, wallH, shelfH: wallH > 2 ? 1.7 : wallH > 1.5 ? 1.6 : 0.95, noHang: wallH < 2.2, mount: (v) => (wallH > 2.2 ? v : wallH * 0.62) };
@@ -198,59 +225,97 @@ export function createScene(root, cb) {
     return parts;
   }
 
-  function rebuild() {
-    needItems = false;
-    picks = []; blockers = [];
-    const by = new Map(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = V(0, 1, 0), one = V(1, 1, 1);
-    const put = (parts, m) => {
-      for (const p of parts) {
-        const k = p.mat.uuid + p.cast;
-        if (!by.has(k)) by.set(k, { mat: p.mat, cast: p.cast, l: [] });
-        by.get(k).l.push(m ? p.geo.clone().applyMatrix4(m) : p.geo);
+  // Merre van több hely a tárgy előtt/mögött? Ha az eleje egy falnak vagy bútornak néz, megfordítjuk.
+  function flipped(it, solids) {
+    if (!FACING.includes(it.type)) return false;
+    const b = itemBox(it), cx = b.x + b.w / 2, cy = b.y + b.h / 2, r = (it.rot || 0) % 360;
+    const free = (dx, dy) => {
+      let best = 400;
+      for (const o of solids) {
+        if (o.it === it) continue;
+        const q = o.b, side = dx ? cy > q.y && cy < q.y + q.h : cx > q.x && cx < q.x + q.w;
+        if (!side) continue;
+        const d = dx > 0 ? q.x - (b.x + b.w) : dx < 0 ? b.x - (q.x + q.w) : dy > 0 ? q.y - (b.y + b.h) : b.y - (q.y + q.h);
+        if (d > -6) best = Math.min(best, Math.max(0, d));
       }
+      return best;
     };
-    const g = grp();
-    buildStructure(g);
+    const [dx, dy] = { 0: [0, 1], 90: [-1, 0], 180: [0, -1], 270: [1, 0] }[r] || [0, 1];
+    const front = free(dx, dy);
+    return front < 45 && free(-dx, -dy) > front;
+  }
 
-    const surfaces = S.items.filter((i) => CATALOG[i.type]?.layer === 1).map((i) => ({ i, b: itemBox(i) }));
-    const shadows = [], desks = [];
-    for (const it of S.items) {
-      const def = CATALOG[it.type];
-      if (!def || WALL.includes(it.type) || it.type === 'label') continue;
-      const cx = it.x + it.w / 2, cy = it.y + it.h / 2;
-      if (!inRoom(cx, cy, 2)) continue;
-      const atBack = cy - it.h / 2 < zone.y + 30 && !it.rot;
-      const parts = itemParts(it, mode === 'fp' ? FP_H : atBack ? HI : LO);
-      let y = 0;
+  const chunkOf = (it) => { const z = zoneAt(it.x + it.w / 2, it.y + it.h / 2); return z ? 'z' + z.id : 'rest'; };
+
+  function rebuild() {
+    const all = dirty.has('all');
+    if (all) { measure(); setLights(); }
+    const want = ['floors', 'walls', 'doors', ...zones.map((z) => 'z' + z.id), 'rest'];
+    for (const [k, c] of chunks) if (!want.includes(k)) { drop(c); chunks.delete(k); }
+    const furniture = S.items.filter((it) => CATALOG[it.type] && !WALL.includes(it.type));
+    const surfaces = furniture.filter((i) => CATALOG[i.type].layer === 1).map((it) => ({ it, b: itemBox(it) }));
+    const solids = S.items.filter((i) => CATALOG[i.type]?.solid).map((it) => ({ it, b: itemBox(it) }));
+    for (const k of want) {
+      if (!all && !dirty.has(k)) continue;
+      const g = grp(), c = { picks: [], blockers: [] }, list = [], pick = picker(c.picks);
+      let shadows = [];
+      if (k === 'floors') buildFloors(g);
+      else if (k === 'walls') buildWalls(g, false, pick, c.blockers);
+      else if (k === 'doors') buildWalls(g, true, pick, c.blockers);
+      else shadows = placeItems(furniture.filter((it) => chunkOf(it) === k), surfaces, solids, zones.find((z) => 'z' + z.id === k), g, list, pick);
+      const old = chunks.get(k);
+      c.g = join(g, list, shadows);
+      chunks.set(k, c);
+      scene.add(c.g);
+      if (old) drop(old);
+    }
+    picks = [...chunks.values()].flatMap((c) => c.picks);
+    blockers = [...chunks.values()].flatMap((c) => c.blockers);
+    dirty.clear();
+    r.shadowMap.needsUpdate = true;
+  }
+  function drop(c) { scene.remove(c.g); c.g.children.forEach((m) => m.geometry.dispose()); }
+
+  function placeItems(items, surfaces, solids, zone, g, list, pick) {
+    const q = new THREE.Quaternion(), up = V(0, 1, 0), one = V(1, 1, 1), shadows = [], desks = [];
+    for (const it of items) {
+      const def = CATALOG[it.type], cx = it.x + it.w / 2, cy = it.y + it.h / 2;
+      const wallH = mode === 'fp' ? FP_H : itemBox(it).y < area.y + 30 && !it.rot ? HI : LO;
+      const parts = itemParts(it, wallH);
+      let y = zone ? level(zone) : 0, flip = flipped(it, solids);
       if (def.layer === 2) {
         const s = surfaces.find(({ b }) => cx > b.x && cx < b.x + b.w && cy > b.y && cy < b.y + b.h);
-        if (s) y = SURF[s.i.type] ?? topOf(itemParts(s.i, LO));
+        if (s) { y = s.it.type === 'standing_desk' ? (S.itemStates[s.it.uid]?.up ? 1.085 : 0.755) : SURF[s.it.type] ?? topOf(itemParts(s.it, LO)); flip = flipped(s.it, solids); }
       }
-      put(parts, m4.compose(V(X(cx), y, Z(cy)), q.setFromAxisAngle(up, -(it.rot || 0) * Math.PI / 180), one));
-      const h = topOf(parts);
-      pick(it, h > 1.2 && parts.every((p) => p.geo.boundingBox.min.y > 0.5) ? 0.5 : y, y + h);
-      if (def.layer === 1) { const b = itemBox(it); shadows.push([X(cx), Z(cy), X(b.w) + 0.3, Z(b.h) + 0.3]); }
-      if (/desk|table/.test(it.type) && def.layer === 1) desks.push([X(cx), Z(cy)]);
+      const m = new THREE.Matrix4().compose(V(X(cx), y, Z(cy)), q.setFromAxisAngle(up, -((it.rot || 0) + (flip ? 180 : 0)) * Math.PI / 180), one);
+      for (const p of parts) list.push({ mat: p.mat, cast: p.cast, geo: p.geo, m });
+      const h = topOf(parts), hung = h > 0.5 && parts.every((p) => p.geo.boundingBox.min.y > 0.25);
+      pick(it, hung ? Math.min(...parts.map((p) => p.geo.boundingBox.min.y)) : y, y + h);
+      if (def.layer === 1 && !hung) { const b = itemBox(it); shadows.push([X(cx), Z(cy), X(b.w) + 0.3, Z(b.h) + 0.3]); }
+      if (/desk|table|counter|pingpong|foosball/.test(it.type) && def.layer === 1) desks.push([X(cx), Z(cy)]);
     }
-    if (mode === 'fp' && zone.floor !== 'grass') {
+    if (mode === 'fp' && zone && !outdoor(zone)) {
       const spots = desks.length ? desks.slice(0, 8) : [[X(zone.x + zone.w / 2), Z(zone.y + zone.h / 2)]];
       for (const [x, z] of spots) g.add(cyl(0.006, 0.006, FP_H - 2.2, M('#222'), x, 2.2, z), lathe([[0.03, 0.2], [0.06, 0.17], [0.2, 0]], M('#4f6f68', 0.5, { side: THREE.DoubleSide }), x, 2.02, z), sph(0.05, glow('#ffd9a0', 3), x, 2.06, z));
     }
-    put(partsOf(g));
+    return shadows;
+  }
 
-    const out = new THREE.Group();
+  // Egy csoport minden geometriája anyagonként összevonva: kevés rajzolási hívás.
+  function join(g, list, shadows) {
+    const by = new Map(), out = new THREE.Group();
+    const put = (p) => { const k = p.mat.uuid + p.cast; if (!by.has(k)) by.set(k, { mat: p.mat, cast: p.cast, l: [] }); by.get(k).l.push(p.m ? p.geo.clone().applyMatrix4(p.m) : p.geo); };
+    if (g.children.length) partsOf(g).forEach(put);
+    list.forEach(put);
     for (const { mat, cast, l } of by.values()) {
       const m = new THREE.Mesh(l.length > 1 ? mergeGeometries(l) : l[0].clone(), mat);
-      m.castShadow = cast; m.receiveShadow = true; out.add(m);
+      m.castShadow = cast; m.receiveShadow = true; m.matrixAutoUpdate = false; out.add(m);
     }
     if (shadows.length) {
       const m = new THREE.Mesh(mergeGeometries(shadows.map(([x, z, w, d]) => new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(x, 0.016, z))), blobMat());
       m.renderOrder = 1; out.add(m);
     }
-    if (batch) { scene.remove(batch); batch.children.forEach((m) => m.geometry.dispose()); }
-    batch = out;
-    scene.add(out);
-    r.shadowMap.needsUpdate = true;
+    return out;
   }
 
   const blobMat = () => once('blob', () => {
@@ -260,21 +325,32 @@ export function createScene(root, cb) {
   });
 
   function setLights() {
-    const cx = X(zone.x + zone.w / 2), cz = Z(zone.y + zone.h / 2), fp = mode === 'fp', e = Math.hypot(X(zone.w), Z(zone.h)) / 2 + 1.5;
+    const cx = X(area.x + area.w / 2), cz = Z(area.y + area.h / 2), fp = mode === 'fp', e = Math.hypot(X(area.w), Z(area.h)) / 2 + 1.5;
     sun.target.position.set(cx, 0, cz);
-    if (fp) sun.position.set(cx - 9, 9, cz - 11); else sun.position.set(cx + 9, 13, cz + 6);
+    if (fp) sun.position.set(cx - 18, 18, cz - 22); else sun.position.set(cx + 18, 26, cz + 12);
     sun.intensity = fp ? 5 : 3; sun.color.set(fp ? '#ffd7a0' : '#ffdfb4');
-    Object.assign(sun.shadow.camera, { left: -e, right: e, top: e, bottom: -e, near: 0.5, far: 40 });
+    Object.assign(sun.shadow.camera, { left: -e, right: e, top: e, bottom: -e, near: 0.5, far: 75 });
     sun.shadow.camera.updateProjectionMatrix();
-    const size = low() ? 1024 : 2048;
+    const size = low() ? 2048 : 4096;
     if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; }
     hemi.intensity = fp ? 0.55 : 0.6;
     scene.environmentIntensity = 0.32;
     r.toneMappingExposure = fp ? 0.88 : 0.82;
     scene.background = fp ? once('sky', sky) : new THREE.Color('#5f8583');
-    lamps.forEach((l, i) => { l.intensity = fp ? 3.4 : 0; l.visible = fp && !low(); l.position.set(X(zone.x + zone.w * (i + 0.5) / 3), 2.15, cz); });
+    lamps.forEach((l) => { l.intensity = fp ? 3.4 : 0; l.visible = fp && !low(); });
+    lampAt = null;
     Object.assign(cam, fp ? { fov: 66, near: 0.05 } : { fov: 24, near: 1 });
     cam.updateProjectionMatrix();
+  }
+
+  // Három lámpa világít belülről, mindig abban a helyiségben, ahol épp vagyok.
+  function moveLamps() {
+    if (mode !== 'fp' || low()) return;
+    const z = zoneAt(S.local.x, S.local.y), k = z ? z.id : 'x' + Math.round(S.local.x / 160);
+    if (k === lampAt) return;
+    lampAt = k;
+    const a = z || { x: S.local.x - 300, y: S.local.y - 30, w: 600, h: 60 }, wide = a.w >= a.h;
+    lamps.forEach((l, i) => { const f = (i + 0.5) / 3; l.position.set(X(a.x + a.w * (wide ? f : 0.5)), 2.15, Z(a.y + a.h * (wide ? 0.5 : f))); l.intensity = outdoor(z) ? 0 : 3.4; });
   }
 
   // ------------------------------------------------ kollégák
@@ -285,7 +361,6 @@ export function createScene(root, cb) {
     const seen = new Set();
     const list = [{ ...S.me, ...S.local, isMe: true }, ...[...S.users.values()].filter((u) => u.online && u.id !== S.me.id)];
     for (const u of list) {
-      if (mode === 'iso' && !u.isMe && !inRoom(u.x, u.y, 20)) continue;
       seen.add(u.id);
       let p = people.get(u.id);
       if (!p) {
@@ -308,6 +383,7 @@ export function createScene(root, cb) {
         p.g.add(p.fig.root);
       }
       p.u = u;
+      p.seatType = u.pose ? S.items.find((i) => i.uid === u.seat)?.type : '';
       paintTag(p, u);
     }
     for (const [id, p] of people) if (!seen.has(id)) { dispose(p.g); p.tag.remove(); people.delete(id); }
@@ -350,7 +426,7 @@ export function createScene(root, cb) {
         f.armR.rotation.x = live.hold ? 0 : sw * 0.5;
         if (dance) { p.phase += dt * 7; f.armL.rotation.z = -1.4 - Math.sin(p.phase) * 0.6; f.armR.rotation.z = 1.4 + Math.cos(p.phase) * 0.6; } else { f.armL.rotation.z = f.armR.rotation.z = 0; }
       }
-      p.fig.root.position.y = lie ? 0.55 : (live.pose === 'sit' ? -0.05 : Math.abs(Math.sin(p.phase)) * 0.025 * p.walk) + (on ? 0.1 : 0) + (dance ? Math.abs(Math.sin(p.phase)) * 0.05 : 0);
+      p.fig.root.position.y = lie ? 0.62 + (SEAT_Y[p.seatType] || 0) : (live.pose === 'sit' ? -0.05 + (SEAT_Y[p.seatType] || 0) : Math.abs(Math.sin(p.phase)) * 0.025 * p.walk) + (on ? (p.seatType === 'treadmill' ? 0.15 : 0.02) : 0) + (dance ? Math.abs(Math.sin(p.phase)) * 0.05 : 0);
       p.fig.root.rotation.x = lie ? -Math.PI / 2 : 0;
       p.fig.root.position.z = lie ? 0.8 : 0;
       p.g.position.set(p.x, 0, p.z);
@@ -365,7 +441,7 @@ export function createScene(root, cb) {
   // ------------------------------------------------ kamera
 
   function fitDistance() {
-    const hw = X(zone.w) / 2 + 0.3, hd = Z(zone.h) / 2 + 0.3, dir = isoDir(), t = Math.tan(cam.fov * Math.PI / 360);
+    const hw = X(area.w) / 2 + 0.4, hd = Z(area.h) / 2 + 0.4, dir = isoDir(), t = Math.tan(cam.fov * Math.PI / 360);
     const right = V(Math.cos(yaw), 0, -Math.sin(yaw)), up = V().crossVectors(dir, right);
     let need = 4;
     for (const [sx, sz, h] of [[-1, -1, HI], [1, -1, HI], [-1, 1, HI], [1, 1, LO], [-1, 1, 0], [1, 1, 0], [-1, -1, 0], [1, -1, 0]]) {
@@ -386,9 +462,9 @@ export function createScene(root, cb) {
       cam.rotation.set(fpPitch, fpYaw, 0, 'YXZ');
       return Math.abs(h - eye.y) > 0.003;
     }
-    const f = Math.min(1, (zoom - 1) * 1.2), want = V(X(zone.x + zone.w / 2) * (1 - f) + me.x * f, 0.5, Z(zone.y + zone.h / 2) * (1 - f) + me.z * f);
+    const f = Math.min(1, (zoom - 1) * 0.9), want = V(X(area.x + area.w / 2) * (1 - f) + me.x * f, 0.5, Z(area.y + area.h / 2) * (1 - f) + me.z * f);
     const left = want.distanceTo(target);
-    target.lerp(want, left > 6 ? 1 : 1 - Math.exp(-dt * 8));
+    target.lerp(want, !Number.isFinite(target.x) || left > 14 ? 1 : 1 - Math.exp(-dt * 8));
     cam.position.copy(target).addScaledVector(isoDir(), fitDistance() / zoom);
     cam.lookAt(target);
     return left > 0.01 && f > 0;
@@ -479,7 +555,8 @@ export function createScene(root, cb) {
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     if (mode === 'fp') return;
-    zoom = Math.max(1, Math.min(3.2, zoom * Math.exp(-e.deltaY * 0.0022)));
+    zoom = Math.max(1, Math.min(7, zoom * Math.exp(-e.deltaY * 0.0022)));
+    localStorage.setItem('ng.zoom', zoom.toFixed(2));
     invalidate();
   }, { passive: false });
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); cb.onLost(); });
@@ -499,7 +576,8 @@ export function createScene(root, cb) {
     if (!running) return;
     const gap = t - lastT, dt = Math.min(0.05, Math.max(0.001, gap / 1000));
     lastT = t;
-    if (needItems) rebuild();
+    if (dirty.size) rebuild();
+    moveLamps();
     const a = movePeople(dt), b = placeCamera(dt);
     r.render(scene, cam);
     layoutTags();
@@ -527,7 +605,7 @@ export function createScene(root, cb) {
   const ro = new ResizeObserver(() => running && resize());
   ro.observe(root);
   // a növények lassan szomjaznak, a naptár átfordul: időnként frissítjük
-  setInterval(() => { if (running && !document.hidden) { needItems = true; invalidate(); } }, 600000);
+  setInterval(() => { if (running && !document.hidden) { dirty.add('all'); invalidate(); } }, 600000);
 
   return {
     get mode() { return mode; },
@@ -536,25 +614,29 @@ export function createScene(root, cb) {
     renderOnce: () => frame(performance.now()),
     hit,
     screenOf: (x, y, h = 0) => project(X(x), h, Z(y)),
-    start(z, m) {
-      const fresh = !running || z.id !== zone?.id || m !== mode;
-      zone = z; mode = m; running = true;
-      if (!fresh) return;
+    start(m) {
+      if (running && m === mode) return;
+      const first = !running;
+      if (first || m !== mode) dirty.add('all');
+      mode = m; running = true;
+      measure();
       if (m === 'fp') { fpYaw = Math.PI + (S.local.heading ?? DIR[S.local.dir] ?? 0); fpPitch = -0.06; eye.y = S.local.pose ? EYE_SIT : EYE; }
       canvas.classList.remove('hidden'); overlay.classList.remove('hidden');
-      needItems = true;
-      setLights(); syncPeople(); resize();
+      syncPeople(); setLights(); resize();
     },
     stop() {
       running = false;
       cancelAnimationFrame(raf); raf = 0; drag = null;
       canvas.classList.add('hidden'); overlay.classList.add('hidden');
     },
-    itemsChanged() { needItems = true; invalidate(); },
+    itemsChanged(it) {
+      const t = it && CATALOG[it.type];
+      dirty.add(!t ? 'all' : t.door ? 'doors' : WALL.includes(it.type) ? 'walls' : chunkOf(it));
+      invalidate();
+    },
     peopleChanged() { syncPeople(); invalidate(); },
     settingsChanged() { if (running) { setLights(); r.shadowMap.needsUpdate = true; resize(); } },
     invalidate,
-    zoneNow: () => zone,
     /** A lenyomott irányok világ-iránya; az oldalra nyilak belső nézetben fordulnak. */
     move(held, dt) {
       if (mode === 'fp') {
@@ -582,7 +664,7 @@ export function createScene(root, cb) {
     },
     shake(id) { const t = people.get(id)?.tag; if (!t) return; t.classList.remove('poked'); void t.offsetWidth; t.classList.add('poked'); setTimeout(() => t.classList.remove('poked'), 900); },
     fxAt(x, y, node, ms) {
-      if (zoneAt(x, y)?.id !== zone?.id) return;
+      if (mode === 'fp' && blocked(cam.position, V(X(x), 0.9, Z(y)))) return;
       const p = project(X(x), 0.9, Z(y));
       if (!p.ok) return;
       node.style.left = p.x + 'px'; node.style.top = p.y + 'px';

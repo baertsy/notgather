@@ -47,6 +47,17 @@ export class ApiError extends Error {
   }
 }
 
+// Hol van a szerveroldal? Alapból az oldal melletti api/ mappában. Az egyfájlos kiadás (tools/egyfajl.php)
+// önmagában is feltölthető egy almappába: ha ott nincs api/, a fölötte lévő mappáét használja.
+let apiBase = window.__NG_FILES ? null : 'api/';
+async function findApi(signal) {
+  for (const base of ['api/', '../api/']) {
+    const res = await fetch(`${base}?a=me`, { credentials: 'same-origin', signal });
+    if ((res.headers.get('Content-Type') || '').includes('json')) return base;
+  }
+  throw new ApiError('no_api', 404);
+}
+
 export async function api(action, body, { timeout = 12000 } = {}) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeout);
@@ -58,7 +69,8 @@ export async function api(action, body, { timeout = 12000 } = {}) {
       opts.headers['X-NG'] = '1';
       opts.body = JSON.stringify(body);
     }
-    const res = await fetch(`api/?a=${encodeURIComponent(action)}`, opts);
+    apiBase ??= await findApi(ctrl.signal);
+    const res = await fetch(`${apiBase}?a=${encodeURIComponent(action)}`, opts);
     let data = null;
     try { data = await res.json(); } catch { /* üres válasz */ }
     if (!res.ok) throw new ApiError(data?.error || 'http_' + res.status, res.status);
