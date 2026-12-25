@@ -3,18 +3,43 @@
 set -euo pipefail
 hiba() { echo "::error::$1"; exit 1; }
 FILE=$1
-for v in CEL FTP_HOST FTP_USER FTP_PASSWORD; do [ -n "${!v:-}" ] || hiba "Hiányzó beállítás: $v (Settings → Secrets and variables → Actions)"; done
+for v in CEL FTP_SERVER FTP_USERNAME FTP_PASSWORD; do [ -n "${!v:-}" ] || hiba "Hiányzó beállítás: $v (Settings → Secrets and variables → Actions)"; done
 DIR=${FTP_DIR:-}; DIR=${DIR#/}; DIR=${DIR%/}
 [[ "$DIR$CEL" =~ ^[A-Za-z0-9._/-]+$ ]] || hiba "Az FTP_DIR csak betűt, számot, pontot, kötőjelet és / jelet tartalmazhat"
-BASE="ftp://$FTP_HOST/${DIR:+$DIR/}"
+SRV=${FTP_SERVER#*://}; SRV=${SRV%%/*}
 
 # A jelszó nem parancssori paraméterként megy, hanem a szabványos bemeneten.
 esc() { local s=${1//\\/\\\\}; printf '%s' "${s//\"/\\\"}"; }
-ftp() { printf 'user = "%s:%s"\n' "$(esc "$FTP_USER")" "$(esc "$FTP_PASSWORD")" | curl -K - --ssl-reqd --silent --show-error --connect-timeout 20 --max-time 180 "$@"; }
+ftp() { printf 'user = "%s:%s"\n' "$(esc "$FTP_USERNAME")" "$(esc "$FTP_PASSWORD")" | curl -K - --ssl-reqd --silent --show-error --connect-timeout 20 --max-time 180 "$@"; }
 
-# Csak akkor töltünk fel, ha tényleg az iroda mappájában vagyunk: ott van az api/index.php.
-LIST=$(ftp --list-only "${BASE}api/") || hiba "Nem sikerült belépni, vagy nincs api/ mappa itt: /$DIR. Ellenőrizd a belépési adatokat és az FTP_DIR értékét."
-grep -Eq '(^|/)index\.php\s*$' <<< "$LIST" || hiba "Ez nem az iroda mappája (nincs benne api/index.php): /$DIR"
+lista() { ftp --list-only "ftp://$SRV/${1:+$1/}" 2>/dev/null | tr -d '\r' | sed 's|.*/||' | grep -vE '^\.*$' || true; }
+# Iroda mappája az, ahol az api/inc/bootstrap.php megvan.
+iroda() { grep -qx 'bootstrap.php' <<< "$(lista "${1:+$1/}api/inc")"; }
+
+ftp --list-only "ftp://$SRV/" > /dev/null || hiba "Nem sikerült belépni az FTP-szerverre"
+if [ -n "$DIR" ]; then
+  iroda "$DIR" || hiba "Ez nem az iroda mappája (nincs benne api/inc/bootstrap.php): /$DIR"
+else
+  # Megkeressük: a belépési mappa, a webgyökér, és ezek közvetlen almappái.
+  TALALT=()
+  for g in "" public_html www htdocs web; do
+    if iroda "$g"; then TALALT+=("$g"); fi
+    while read -r d; do
+      [[ "$d" =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]*$ && ! "$d" =~ \.(php|html?|txt|zip|png|jpg|ico|css|js|log)$ ]] || continue
+      p=${g:+$g/}$d
+      [[ "$p" =~ ^(public_html|www|htdocs|web|mail|ssl|logs|etc|tmp|api|assets)$ ]] && continue
+      if iroda "$p"; then TALALT+=("$p"); fi
+    done <<< "$(lista "$g")"
+  done
+  # cPanelen a www a public_html másik neve
+  if [[ " ${TALALT[*]-} " == *" public_html"* ]]; then
+    for i in "${!TALALT[@]}"; do [[ "${TALALT[$i]}" == www || "${TALALT[$i]}" == www/* ]] && unset "TALALT[$i]"; done
+  fi
+  [ ${#TALALT[@]} -gt 0 ] || hiba "Nem találom az iroda mappáját (api/inc/bootstrap.php). Add meg az FTP_DIR változóban."
+  [ ${#TALALT[@]} -eq 1 ] || hiba "Több iroda is van: $(printf '/%s ' "${TALALT[@]}"). Add meg az FTP_DIR változóban, melyik kell."
+  DIR="${TALALT[*]}"
+fi
+BASE="ftp://$SRV/${DIR:+$DIR/}"
 
 ftp --ftp-create-dirs -T "$FILE" "${BASE}${CEL}/index.html" || hiba "A feltöltés nem sikerült"
 ftp -o /tmp/ng-vissza.html "${BASE}${CEL}/index.html" || hiba "A feltöltött fájl nem olvasható vissza"

@@ -54,7 +54,7 @@ Fut sima osztott tárhelyen (PHP + MySQL), nem kell hozzá npm, Node, build vagy
 
 **GitHub-műveletek** (a repó *Actions* fülén, *Run workflow* gombbal; maguktól nem indulnak):
 - **Kiadás készítése:** a megadott címkével kiadást hoz létre, csatolva az egyfájlos `index.html`-t.
-- **Feltöltés a tárhelyre (FTP):** az egyfájlos `index.html`-t az iroda mappáján belül a `test` almappába tölti (a célmappa a `.github/workflows/ftp.yml` `CEL` sorában van), más fájlhoz nem nyúl. Előtte egyszer kell beállítani (*Settings → Secrets and variables → Actions*): `FTP_HOST`, `FTP_USER`, `FTP_PASSWORD` titokként (Secrets), `FTP_DIR` változóként (Variables): az iroda mappája az FTP belépési mappájához képest, pl. `public_html/iroda`.
+- **Feltöltés a tárhelyre (FTP):** az egyfájlos `index.html`-t az iroda mappáján belül a `test` almappába tölti (a célmappa a `.github/workflows/ftp.yml` `CEL` sorában van), más fájlhoz nem nyúl. Előtte egyszer kell beállítani (*Settings → Secrets and variables → Actions*): `FTP_SERVER`, `FTP_USERNAME`, `FTP_PASSWORD` titokként (Secrets). Az iroda mappáját megkeresi; ha több is van, `FTP_DIR` változóként (Variables) kell megadni, az FTP belépési mappájához képest, pl. `public_html/iroda`.
 
 **Frissítés régebbi verzióról:** elég feltölteni az új fájlokat (az `api/config.php` maradjon). Az adatbázis első belépéskor magától frissül, a korábbi adminok mindkét jogot megkapják.
 
